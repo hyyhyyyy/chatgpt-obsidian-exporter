@@ -45,6 +45,9 @@
 </p>
 
 > [!NOTE]
+> **This fork adds one format: Obsidian Interactive Markdown (v1.5.0).** Cards keep working inside Obsidian instead of becoming pictures. Pick it in the format menu, save into your vault, and read [docs/obsidian-mixed.md](docs/obsidian-mixed.md) for the plugin it needs and what each card becomes.
+
+> [!NOTE]
 > **New in 1.4.0:** pictures of ChatGPT's native demos are first taken without scrolling your chat, the extension works in incognito windows, and stacked bars in cards sit side by side as in ChatGPT ([#15](https://github.com/letheli710/chat-intelligent-ui-exporter/issues/15)). See the [release notes](https://github.com/letheli710/chat-intelligent-ui-exporter/releases/tag/v1.4.0).
 
 ## Why this exists
@@ -141,8 +144,11 @@ Click the extension's icon in Chrome's toolbar. The panel shows the chat you are
 | **HTML page** | `.html` (or `.html.zip`) | Reading and sharing. Looks like ChatGPT, and the cards are interactive. |
 | **PDF (print)** | via the print dialog | Printing and handing in. Real text you can select and search, A4 layout. |
 | **Obsidian** | a note, with `assets/` and `files/`, in your vault | Keeping chats in Obsidian. Same content as the Markdown package, saved straight into a notes folder you pick. |
+| **Obsidian Interactive Markdown** | a note, with `assets/` and one `.html` per card, in your vault | When the cards must keep working inside Obsidian. The text stays editable Markdown; each card is embedded as a live HTML file. See [docs/obsidian-mixed.md](docs/obsidian-mixed.md). |
 
 **What the Obsidian note looks like.** It is Markdown that Obsidian reads natively: properties at the top (title, source, time and model), most cards as a picture followed by their text in a collapsed callout (`> [!note]-`), and the images next to the note in `assets/`. HTML that ChatGPT wrote inside an answer, such as a `<details>` block or a small `<svg>` drawing, depends on the setting **Made for**. With *Obsidian*, it is kept in the Markdown as HTML, so Obsidian shows it working: the block opens and closes, the drawing appears. With *Generic* (the default), it is shown as text, as on ChatGPT, so the file reads the same in any app. See [Generic or Obsidian Markdown](docs/export-formats.md#generic-or-obsidian-markdown).
+
+**What the Obsidian Interactive Markdown note looks like.** Prose, tables and formulas are plain Markdown you can edit. Every card whose program has controls (tabs, sliders, buttons, forms) is written as its own file under `assets/`, and its place in the note becomes `![[assets/card-….html]]`, which the Obsidian plugin **Embed HTML** renders live. A card without controls stays a figure (SVG when it has a vector source, PNG otherwise), and a card whose program cannot run keeps its text, the reason, and a link back to the chat. Each card file carries its own styles, data and the renderer, so it also opens on its own in a browser. Written for a fork of 1.4.0; see [docs/obsidian-mixed.md](docs/obsidian-mixed.md).
 
 You can export a whole conversation or only the messages you tick, from saved chats (`/c/…`) and shared links (`/share/…`). Long conversations usually finish in about a second, even with the tab in the background. The details of every format are in [docs/export-formats.md](docs/export-formats.md).
 
