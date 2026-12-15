@@ -1,5 +1,5 @@
 (function mount(again={}){
-  const version='1.4.0';
+  const version='1.5.0';
   // On chatgpt.com the manifest keeps this script in every tab (resident.js says so): the two
   // buttons beside the input box are always there and open the sidebar. Injected by hand (tests,
   // the live bundle) the sidebar opens at once, and injecting it again shows or hides it.
@@ -10,7 +10,7 @@
   // Reloading the extension resets its isolated world but can leave the old
   // panel DOM behind. Remove it before creating the current panel.
   document.querySelectorAll('[data-archive-owned="fast-text"],[data-archive-owned="fast-text-dock"],[data-archive-owned="fast-text-ask"]').forEach(n=>n.remove());
-  const dilRender=globalThis.ChatExportDilRender,api=globalThis.FastTextExporter,Settings=globalThis.ChatExportSettings,UI=globalThis.ChatExportUI,I18n=globalThis.ChatExportI18n,t=I18n.t,icon=UI.icon,esc=UI.esc;
+  const dilRender=globalThis.ChatExportDilRender,mixed=globalThis.ChatExportMixed,api=globalThis.FastTextExporter,Settings=globalThis.ChatExportSettings,UI=globalThis.ChatExportUI,I18n=globalThis.ChatExportI18n,t=I18n.t,icon=UI.icon,esc=UI.esc;
   // One set of settings with the toolbar panel and the settings tab (chrome.storage.local, settings.js).
   const settings=Settings.open(),cfg=()=>settings.values;
   // Drawn in the language of the settings read so far; once they are read, a different one draws it again.
@@ -776,6 +776,44 @@ button:focus-visible{outline:2px solid #7D8F80;outline-offset:2px}
   })());
   if(failed.length)warnings.push(`${m.id}: ${failed.length>1?t('warn.cardImagesFailed',failed.length,failed[0]):t('warn.cardImageFailed',failed[0])}`);
   return parts.filter(Boolean).join('\n\n');}
+  // Obsidian 混合导出 (Obsidian Interactive Markdown): a card whose program has controls becomes
+  // one HTML file of its own, and its place in the text turns into a token that is filled in once
+  // the archive pass is done. Everything else stays Markdown that can be edited: a picture list as
+  // its table, a drawing as an SVG when it has a vector source (else the PNG), and a card that
+  // cannot run as its text with a note that says why and a link to the chat.
+  async function mixedSegments(m,assets,warnings,cards){
+    const picture=src=>m.cardPictures instanceof Map?m.cardPictures.get(src)||null:null,parts=[];
+    for(let i=0;i<(m.segments||[]).length;i++){
+      const s=m.segments[i];
+      if(s.kind!=='card'){if(s.md)parts.push(s.md);continue;}
+      const failed=s.error||m.renderError||'';
+      if(m.dil?.code&&!failed&&mixed?.isInteractive(s.tree,{image:picture})){
+        cards.push({messageId:m.id,card:i+1,layout:'interactive'});
+        parts.push(mixed.cardToken(m.id,i));
+        continue;}
+      const reason=failed?t('mixed.renderFailed',failed):m.dil?.code?'':t('mixed.noProgram');
+      const block=[];let shown=null,layout='text';
+      if(s.list||s.looseList){try{const out=await pictureTable(m,{...s,list:s.list||s.looseList},i+1,assets,false);shown=out.md;layout='table';}catch{}}
+      if(shown===null){
+        const figure=mixed?.figureOf(s.tree,{image:picture})||{kind:'png'};
+        if(figure.kind==='svg'&&figure.text){
+          const path=`assets/card-${safeName(m.id)}-${i+1}.svg`;
+          assets.push({path,blob:new Blob([figure.text],{type:'image/svg+xml'}),messageId:m.id,kind:'card-svg'});
+          shown=`![](${path})`;layout='svg';
+        }else if(s.png){
+          const path=`assets/card-${safeName(m.id)}-${i+1}.png`;
+          assets.push({path,blob:new Blob([s.png],{type:'image/png'}),messageId:m.id,width:s.width,height:s.height,kind:'card-image'});
+          shown=`![](${path})`;layout='png';
+        }
+        const words=String(s.md||'').trim();
+        if(words)shown=`${shown?`${shown}\n\n`:''}> [!note]- ${t('md.cardText')}\n${words.split('\n').map(l=>l?`> ${l}`:'>').join('\n')}`;
+      }
+      if(shown)block.push(shown);
+      if(reason){const link=state?.url&&/^https?:/i.test(state.url)?` ${t('mixed.openChat',state.url)}`:'';block.push(`> ${t('mixed.degraded',reason)}${link}`);}
+      cards.push({messageId:m.id,card:i+1,layout,...(reason?{fallback:reason}:{})});
+      if(block.length)parts.push(block.filter(Boolean).join('\n\n'));
+    }
+    return parts.filter(Boolean).join('\n\n');}
   const blocksOf=m=>dilRender&&m.dil?dilRender.appBlocks(m.dil,m.contentReferences):[];
   // Text the cards show only in another state, folded under the answer (card images show the default state).
   function withVariants(m,md){if(!m.variants?.length)return md;const titles=new Map(blocksOf(m).map(b=>[b.invocationId,b.title]));
@@ -797,7 +835,7 @@ button:focus-visible{outline:2px solid #7D8F80;outline-offset:2px}
   async function send(message){const response=await chrome.runtime.sendMessage(message);if(response?.error)throw Error(response.error);return response;}
   // Recorded in the manifest so an export shows whether the tab went to the background.
   let hiddenDuringExport=false;document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')hiddenDuringExport=true;});
-  async function build(zip,mode){const html=mode==='html',pdf=mode==='pdf';assertCurrent();const selected=ids();if(!selected.length)throw Error(t('err.selectOne'));
+  async function build(zip,mode){const html=mode==='html',pdf=mode==='pdf',mix=mode==='mixed';assertCurrent();const selected=ids();if(!selected.length)throw Error(t('err.selectOne'));
     // Card pictures that failed while the tab was in the background are drawn again first.
     if(zip&&!html){const n=state.messages.filter(m=>selected.includes(m.id)&&m.dil?.code&&failedCards(m)).length;if(n&&document.visibilityState==='visible'){$('status').textContent=t('status.rendering',n);await redrawCards(selected);assertCurrent();}}
     hiddenDuringExport=document.visibilityState==='hidden';const started=performance.now(),messages=[],assets=[],warnings=[],cards=[];
@@ -806,9 +844,14 @@ button:focus-visible{outline:2px solid #7D8F80;outline-offset:2px}
       // A message with cards goes through its cards even when they have no text at all (a drawing of
       // shapes): its picture, or its working card in the HTML. If nothing at all is left to show (no
       // text, no picture), ChatGPT's fallback text stands in.
-      const fallbackText=escapeProseHtml()||pdf?original.mdEscaped??original.md:original.md;
+      // The mixed export is written for Obsidian, which shows HTML: the chat's own HTML stays, as with
+      // the Obsidian profile (a drawing in an answer keeps being an SVG instead of its source text).
+      const fallbackText=(mix?false:escapeProseHtml())||pdf?original.mdEscaped??original.md:original.md;
       const withCards=zip&&original.segments&&(original.staticMd||original.segments.some(s=>s.kind==='card'));
-      const text=withCards?((html?htmlSegments(original):await cardMarkdown(original,assets,warnings,cards,pdf)).trim()||fallbackText):original.staticMd||fallbackText;
+      let text=withCards?((html?htmlSegments(original):mix?await mixedSegments(original,assets,warnings,cards):await cardMarkdown(original,assets,warnings,cards,pdf)).trim()||fallbackText):original.staticMd||fallbackText;
+      // A message whose program failed as a whole has no card to become a file: its text stays, with
+      // the reason and the way back to the chat, so nothing is silently lost.
+      if(mix&&!withCards&&original.renderError)text=`${text}\n\n> ${t('mixed.degraded',original.renderError)}${state?.url?` ${t('mixed.openChat',state.url)}`:''}`;
       const md=!original.staticMd&&original.rescuedMd?`${text}\n\n${original.rescuedMd}`:text;
       // Components added by ChatGPT after this version: their text is kept, and the note says which ones.
       if(original.unknownComponents?.length)warnings.push(`${original.id}: ${t('warn.unknownComponents',original.unknownComponents.join(', '))}`);
@@ -918,8 +961,8 @@ button:focus-visible{outline:2px solid #7D8F80;outline-offset:2px}
   // 文件名 settings: title and date in the chosen order, the version at the end only when asked.
   function filename(ext){return `${Settings.fileBase(cfg(),{title:state.title})}.${ext}`;}
   async function run(mode,deliver){if(busyFlag)return;controller=new AbortController();busy(true);const started=performance.now();let done=false;try{await settings.ready;
-    const result=await build(mode==='zip'||mode==='html'||mode==='pdf'||mode==='obsidian',mode);if(mode!=='html'){$('output').value=result.md;if(mode==='preview')$('output').hidden=false;}
-    if(mode==='pdf'||mode==='obsidian'){assertCurrent();await deliver(result);}
+    const result=await build(mode==='zip'||mode==='html'||mode==='pdf'||mode==='obsidian'||mode==='mixed',mode);if(mode!=='html'){$('output').value=result.md;if(mode==='preview')$('output').hidden=false;}
+    if(mode==='pdf'||mode==='obsidian'||mode==='mixed'){assertCurrent();await deliver(result);}
     else if(mode!=='preview'){let blob;if(mode==='html')blob=await htmlBlob(result);else if(mode==='zip'){
       const zip=new JSZip();zip.file('conversation.md',result.md);for(const asset of result.assets)zip.file(asset.path,asset.blob);
       const manifest={version,loadedVersion:(()=>{try{return chrome.runtime.getManifest?.().version??null;}catch{return null;}})(),source:state.url,exportProfile:{profile:cfg().profile,htmlCards:htmlCards(),proseHtml:cfg().proseHtml,yaml:cfg().yaml,uiFolder:cfg().uiFolder},visibility:{hiddenDuringExport,atEnd:document.visibilityState},messages:result.messages,warnings:result.warnings,cards:result.cards,timings:{...state.timings,exportPrepareMs:performance.now()-started},assets:result.assets.map(({path,messageId,width,height,tiles,kind})=>({path,messageId,width,height,tiles,kind})),exportedAt:new Date().toISOString()};
@@ -933,7 +976,7 @@ button:focus-visible{outline:2px solid #7D8F80;outline-offset:2px}
       if(notes)lastWarn=text;$('status').textContent=text;return;}
     const n=kind=>result.assets.filter(a=>a.kind===kind).length;
     const saved=list([t('count.images',n('original-image')),cfg().uiFolder&&t('count.uiData',n('ui-data')),t('count.cardImages',n('card-image')),t('count.apps',n('appblock'))+(n('appblock-preview')?t('count.previews',n('appblock-preview')):''),n('code-file')&&t('count.codeFiles',n('code-file')),n('attachment')&&t('count.attachments',n('attachment')),n('data-table')&&t('count.dataTables',n('data-table'))]);
-    const text=(mode==='pdf'?`${t('status.pdfOpening')}\n`:mode==='obsidian'?`${t('status.obsidianWriting')}\n`:'')+t(mode==='preview'?'status.previewTimes':'status.exportTimes',seconds(state.timings.readMs),seconds(performance.now()-started))+t('status.saved',saved)+(notes?`\n${t('status.moreNotes',notes)}`:'');
+    const text=(mode==='pdf'?`${t('status.pdfOpening')}\n`:mode==='obsidian'?`${t('status.obsidianWriting')}\n`:mode==='mixed'?`${t('status.mixedWriting')}\n`:'')+t(mode==='preview'?'status.previewTimes':'status.exportTimes',seconds(state.timings.readMs),seconds(performance.now()-started))+t('status.saved',saved)+(notes?`\n${t('status.moreNotes',notes)}`:'');
     if(notes)lastWarn=text;$('status').textContent=text;
     done=mode!=='preview'&&mode!=='pdf';
   }catch(e){fail(e.message);if(mode==='pdf')deliver?.(null);if(e.reread)setTimeout(()=>load());}finally{busy(false);
@@ -1000,22 +1043,82 @@ button:focus-visible{outline:2px solid #7D8F80;outline-offset:2px}
     $('status').replaceChildren(t('status.obsSaved'),at,'\n'+t('status.obsOpening'));if(!String(m.url).startsWith('obsidian://open?'))return;
     if(key)saveNote(key,m.url);
     obsidianState();location.href=m.url;}
-  function runObsidian(){const key=target().id;return run('obsidian',async result=>{const sender=globalThis.ChatExportObsidian;
-    if(!sender)throw Error(t('err.obsNoModule'));
+  // The note and its files go to the relay tab, which writes them into the notes folder (both
+  // 保存到 Obsidian and the mixed export use this).
+  function sendToVault(result,key){const sender=globalThis.ChatExportObsidian;
+    if(!sender)return Promise.reject(Error(t('err.obsNoModule')));
     const id=crypto.randomUUID();
     const sent=new Promise((ok,reject)=>{const timer=setTimeout(()=>{obsidianJob=null;reject(Error(t('err.obsNoResponse')));},30000);
       obsidianJob={id,connected:port=>{clearTimeout(timer);
         port.onMessage.addListener(m=>{if(m.type==='received')ok();else if(m.type==='written')opened(m,key);});
         port.onDisconnect.addListener(()=>reject(Error(t('err.obsClosed'))));
         sender.sendJob(port,{meta:{title:Settings.fileBase(cfg(),{title:state.title}),source:state.url,version,exportedAt:new Date().toISOString(),warnings:result.warnings},md:result.md,files:result.assets}).catch(reject);}};});
-    await send({type:'obsidian:open',job:id});await sent;});}
+    return send({type:'obsidian:open',job:id}).then(()=>sent);}
+  function runObsidian(){const key=target().id;return run('obsidian',result=>sendToVault(result,key));}
+  // Obsidian 混合导出: the archive pass first, then every card that runs becomes an HTML file of its
+  // own, and the note points at it with ![[assets/....html]]. Without the Obsidian module (the tests,
+  // the live bundle) the same note and files are downloaded as a ZIP instead.
+  async function mixedZip(result){const zip=new JSZip();zip.file('conversation.md',result.md);for(const asset of result.assets)zip.file(asset.path,asset.blob);return zip.generateAsync({type:'blob'});}
+  function runMixed(){const key=target().id;return run('mixed',async result=>{const mod=globalThis.ChatExportMixed;
+    if(!mod)throw Error(t('err.mixedModule'));
+    $('status').textContent=t('status.mixedBuilding');
+    const out=await mod.build({md:result.md,items:result.items,assets:result.assets,title:state.title,url:state.url,version});
+    result.md=out.md;result.assets=result.assets.concat(out.files);result.mixed=out.stats;
+    if(!globalThis.ChatExportObsidian){const url=URL.createObjectURL(await mixedZip(result));
+      try{await send({type:'archive:download',url,filename:filename('zip'),saveAs:cfg().saveAs});}finally{setTimeout(()=>URL.revokeObjectURL(url),60000);}
+      $('status').textContent=t('status.mixedDone',out.stats.cards,out.stats.files);return;}
+    await sendToVault(result,key);});}
+  // One card alone: the list opens over the page (the sidebar is too narrow for it), and a row
+  // saves that card as a standalone HTML file, the same file the mixed export writes for it.
+  function pickCard(m){
+    document.querySelectorAll('[data-archive-owned="fast-text-cards"]').forEach(n=>n.remove());
+    const segs=(m.segments||[]).map((s,index)=>({s,index})).filter(x=>x.s.kind==='card');
+    if(!segs.length)return;
+    const box=document.createElement('div');box.dataset.archiveOwned='fast-text-cards';
+    box.style.cssText='position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.35);font:14px/1.5 -apple-system,"Segoe UI",system-ui,sans-serif';
+    const panel=document.createElement('div');
+    panel.style.cssText='width:min(560px,92vw);max-height:76vh;overflow:auto;background:#fff;color:#0d0d0d;border-radius:14px;padding:14px 16px;box-shadow:0 20px 60px rgba(0,0,0,.3)';
+    const head=document.createElement('div');head.style.cssText='display:flex;align-items:center;gap:8px;margin:0 0 8px';
+    const title=document.createElement('b');title.textContent=t('side.cardsTitle');
+    const close=document.createElement('button');close.type='button';close.textContent='×';close.style.cssText='margin-left:auto;border:0;background:none;font-size:20px;line-height:1;cursor:pointer;color:#5d5d5d';close.onclick=()=>box.remove();
+    head.append(title,close);
+    panel.append(head);
+    segs.forEach(({s,index},k)=>{const row=document.createElement('button');row.type='button';
+      row.style.cssText='display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:1px solid rgba(13,13,13,.1);background:#fff;border-radius:10px;padding:8px 10px;margin:6px 0;cursor:pointer;font:inherit;color:inherit';
+      const n=document.createElement('span');n.textContent=String(k+1);n.style.cssText='flex:none;width:22px;height:22px;border-radius:999px;background:#eef1f6;text-align:center;font-size:12px;line-height:22px;color:#3a4a63';
+      const text=document.createElement('span');text.style.cssText='flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+      text.textContent=words(String(s.md||'')).replace(/\s+/g,' ').trim().slice(0,90)||t('md.card');
+      const go=document.createElement('span');go.textContent=t('side.export');go.style.cssText='flex:none;font-size:12px;color:#2964aa';
+      row.append(n,text,go);
+      row.onclick=()=>{box.remove();exportCard(m,index).catch(e=>fail(e.message));};
+      panel.append(row);});
+    box.append(panel);
+    box.addEventListener('click',e=>{if(e.target===box)box.remove();});
+    document.documentElement.append(box);
+    const onKey=e=>{if(e.key==='Escape'){box.remove();document.removeEventListener('keydown',onKey,true);}};
+    document.addEventListener('keydown',onKey,true);
+  }
+  // That one card as a file of its own: the same page the mixed export writes into assets/.
+  async function exportCard(m,index){
+    if(busyFlag)return;await settings.ready;assertCurrent();busy(true);
+    try{
+      const mod=globalThis.ChatExportMixed;if(!mod)throw Error(t('err.mixedModule'));
+      // Pictures the card shows are drawn in, as in an export; they are kept on the message afterwards.
+      if(!(m.smallImages instanceof Map)){try{m.smallImages=new Map();m.cardPictures=await pictures(m);}catch{}}
+      const out=await mod.one({message:m,index,title:state.title,url:state.url,version});
+      const url=URL.createObjectURL(new Blob([out.html],{type:'text/html;charset=utf-8'}));
+      try{await send({type:'archive:download',url,filename:`${Settings.fileBase(cfg(),{title:state.title})} - ${t('mixed.cardFile',out.card)}.html`,saveAs:cfg().saveAs});}
+      finally{setTimeout(()=>URL.revokeObjectURL(url),60000);}
+      $('status').textContent=t('status.mixedOne',out.card);
+    }finally{busy(false);}
+  }
   $('obsOpen').onclick=openSaved;
   $('reload').onclick=()=>load();
   // 改用多文件 beside the large-file note: the same setting as HTML 网页的形式 → ZIP.
   $('useFolder').onclick=()=>settings.set({htmlForm:'folder'});
   // Debug: the unmodified API response, to inspect model_dil_v2 and image fields.
   async function rawExport(){if(busyFlag)return;try{assertCurrent();const url=URL.createObjectURL(new Blob([JSON.stringify(state.raw,null,2)],{type:'application/json'}));try{await send({type:'archive:download',url,filename:filename('raw.json'),saveAs:cfg().saveAs});}finally{setTimeout(()=>URL.revokeObjectURL(url),60000);}$('status').textContent=t('status.rawDone');}catch(e){fail(e.message);}}
-  const exportAs=kind=>kind==='pdf'?runPdf():kind==='obsidian'?runObsidian():run(kind);
+  const exportAs=kind=>kind==='pdf'?runPdf():kind==='obsidian'?runObsidian():kind==='mixed'?runMixed():run(kind);
   $('preview').onclick=()=>run('preview');$('export').onclick=()=>exportAs($('kind').value);
   $('kind').onchange=()=>settings.set({exportKind:$('kind').value});
   // Filters: all, my questions, the answers, invert, none.
@@ -1036,7 +1139,11 @@ button:focus-visible{outline:2px solid #7D8F80;outline-offset:2px}
   function messageRow(m){const v=cfg(),label=document.createElement('label'),box=document.createElement('input'),body=document.createElement('div'),top=document.createElement('div'),text=document.createElement('div'),role=document.createElement('span');
     label.className='smsg';box.type='checkbox';box.checked=true;box.dataset.messageId=m.id;body.className='mbody';top.className='mtop';text.className='mtx';
     role.className=m.role==='user'?'role':'role a';role.textContent=Settings.role(v,m.role==='user'?'user':'assistant');top.append(role);
-    for(const [n,key] of [[(m.segments||[]).filter(s=>s.kind==='card').length,'count.cards'],[(m.images||[]).length,'count.images'],[(m.attachments||[]).length,'count.attachments']])if(n){const b=document.createElement('span');b.className='bdg';b.textContent=t(key,n);top.append(b);}
+    for(const [n,key] of [[(m.segments||[]).filter(s=>s.kind==='card').length,'count.cards'],[(m.images||[]).length,'count.images'],[(m.attachments||[]).length,'count.attachments']])if(n){
+      // The cards' badge opens the list of this message's cards: one of them can be saved as its own HTML file.
+      const cards=key==='count.cards',b=document.createElement(cards?'button':'span');b.className='bdg';b.textContent=t(key,n);
+      if(cards){b.type='button';b.classList.add('bdg-btn');b.title=t('side.cardPickTip');b.onclick=e=>{e.preventDefault();e.stopPropagation();pickCard(m);};}
+      top.append(b);}
     if(m.createTime){const t=document.createElement('span');t.className='time';t.textContent=clock(m.createTime);top.append(t);}
     text.textContent=words(words(m.staticMd||m.md||m.summary||'')).replace(/\u0000[^\u0000]*\u0000/g,'').replace(/\*\*|^#{1,6}\s+|^>\s?/gm,'').replace(/\s+/g,' ').trim().slice(0,600);
     body.append(top,text);label.append(box,body);return label;}
@@ -1084,7 +1191,7 @@ button:focus-visible{outline:2px solid #7D8F80;outline-offset:2px}
   // input box, which changes with its redesigns): to the right of the input box, or the corner.
   const dockHost=document.createElement('div');dockHost.dataset.archiveOwned='fast-text-dock';dockHost.hidden=true;document.documentElement.append(dockHost);
   const dui=dockHost.attachShadow({mode:'open'}),D=id=>dui.getElementById(id);
-  const kindMenu=[['md','file','dock.md.sub'],['zip','archive','dock.zip.sub'],['html','code',''],['pdf','printer','dock.pdf.sub'],['obsidian','gem','dock.obsidian.sub']];
+  const kindMenu=[['md','file','dock.md.sub'],['zip','archive','dock.zip.sub'],['html','code',''],['pdf','printer','dock.pdf.sub'],['obsidian','gem','dock.obsidian.sub'],['mixed','layers','kind.mixed.sub']];
   // Injected by hand (tests, the live bundle) the buttons stay hidden and need no styles.
   dui.innerHTML=`<style>${resident?UI.css+UI.pageCss:''}:host([hidden]){display:none!important}</style><div class="cx" id="droot" lang="${I18n.tag}"><div class="dock" id="dock">
 <div class="spl"><button class="main" id="dSelect" title="${esc(t('dock.selectTip'))}">${icon('list')}<span>${esc(t('dock.select'))}</span></button><button class="arr" data-menu="mSelect" title="${esc(t('dock.quick'))}" aria-haspopup="menu" aria-expanded="false">${icon('chev')}</button>
@@ -1130,12 +1237,13 @@ button:focus-visible{outline:2px solid #7D8F80;outline-offset:2px}
     positionToast();notice.place();}
   function positionToast(){const r=D('dock').getBoundingClientRect(),t=D('toast');t.style.right=`${Math.max(8,innerWidth-r.right)}px`;t.style.bottom=`${Math.max(8,innerHeight-r.top+8)}px`;}
   function theme(){const h=document.documentElement,dark=h.classList.contains('dark')||!h.classList.contains('light')&&!!globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches;$('sb').classList.toggle('dark',dark);D('droot').classList.toggle('dark',dark);}
-  const extOf=kind=>({md:'md',zip:'zip',html:cfg().htmlForm==='single'?'html':'html.zip',pdf:'pdf',obsidian:'md'})[kind];
+  const extOf=kind=>({md:'md',zip:'zip',html:cfg().htmlForm==='single'?'html':'html.zip',pdf:'pdf',obsidian:'md',mixed:'md'})[kind];
   function syncSettings(){const v=cfg(),k=v.exportKind;$('kind').value=k;
-    // Obsidian: 「导出」 becomes the pill 保存到 Obsidian | 打开 (here, in the sidebar and the toolbar panel).
+    // Obsidian (and the mixed export, which is written the same way): 「导出」 becomes the pill
+    // 保存到 Obsidian | 打开 (here, in the sidebar and the toolbar panel).
     // Beside the input box and in the sidebar it reads ◆ 保存 | 打开 (the full words in the tooltip), so it
     // keeps its text where 导出 · MD 压缩包 does.
-    const obs=k==='obsidian';
+    const obs=k==='obsidian'||k==='mixed';
     D('dExport').innerHTML=obs?`${icon('gem')}<span>${esc(t('side.save'))}</span>`:`${icon(UI.kindIcon[k])}<span>${esc(t('side.export'))}</span><small>${esc(Settings.kinds[k].short)}</small>`;
     D('dOpen').hidden=$('obsOpen').hidden=!obs;$('exportPill').classList.toggle('two',obs);fitPill();$('export').textContent=obs?t('side.save'):t('side.export');$('export').title=D('dExport').title=obs?Settings.kinds.obsidian.verb:'';obsidianState();
     for(const b of dui.querySelectorAll('[data-kind]'))b.classList.toggle('on',b.dataset.kind===k);
@@ -1150,7 +1258,7 @@ button:focus-visible{outline:2px solid #7D8F80;outline-offset:2px}
   // The line under 导出 shows the file name. When one HTML file would carry many pictures and files,
   // it shows instead the suggestion to use ZIP, which switches when clicked: the same one line, so
   // nothing above it moves.
-  function fileLine(){const v=cfg(),k=v.exportKind,obs=k==='obsidian',n=state?fileCount(chosen()):0,big=k==='html'&&v.htmlForm==='single'&&n>Settings.bigHtmlFiles;
+  function fileLine(){const v=cfg(),k=v.exportKind,obs=k==='obsidian'||k==='mixed',n=state?fileCount(chosen()):0,big=k==='html'&&v.htmlForm==='single'&&n>Settings.bigHtmlFiles;
     $('useFolder').hidden=!big;$('useFolder').title=big?t('side.htmlBigTip',n):'';
     $('fname').textContent=big?'':k==='pdf'?t('side.pdfName'):obs?(state?`${(!Settings.incognito&&v.obsidianFolder)||'Obsidian'} / ${filename('md')}`:''):state?filename(extOf(k)):'';}
   settings.onChange(syncSettings);

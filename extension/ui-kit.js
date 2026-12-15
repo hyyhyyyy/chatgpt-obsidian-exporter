@@ -25,11 +25,12 @@
     stop:'<rect x="6" y="6" width="12" height="12" rx="1"/>',
     logo:'<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/>',
     alert:'<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+    layers:'<path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/>',
     link:'<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   };
   const icon=(name,cls='ic')=>`<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]||''}</svg>`;
   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
-  const kindIcon={md:'file',zip:'archive',html:'code',pdf:'printer',obsidian:'gem'};
+  const kindIcon={md:'file',zip:'archive',html:'code',pdf:'printer',obsidian:'gem',mixed:'layers'};
   // The words are looked up when the settings are drawn, in the language picked then.
   const TIPS={};
   for(const k of ['saveAs','profile','prose','cards','htmlForm','map','share','fver','yaml','pending','ui','htmlManifest','shortcut','obs','ver','language','animAsk','animShot','animMiss','animWait','frameLimit'])Object.defineProperty(TIPS,k,{enumerable:true,get:()=>t(`tip.${k}`)});
@@ -41,7 +42,7 @@
   const languageName=v=>v.language==='auto'?t('set.language.auto',I18n.NAMES[I18n.match(root.chrome?.i18n?.getUILanguage?.()||root.navigator?.language)]):I18n.NAMES[v.language];
 
   // Each row: the setting's name, then what it is set to now. What a setting does goes in ⓘ.
-  const kindOptions=()=>['md','zip','html','pdf','obsidian'].map(k=>[k,kindLabel(k)]);
+  const kindOptions=()=>['md','zip','html','pdf','obsidian','mixed'].map(k=>[k,kindLabel(k)]);
   const groups=()=>[
     {key:'def',title:t('set.def'),summary:v=>`${kindLabel(v.exportKind)} · ${profileName(v)}`,rows:[
       {key:'exportKind',label:t('set.exportKind'),value:v=>kindLabel(v.exportKind),control:'select',options:kindOptions()},
@@ -100,7 +101,7 @@
     ]},
   ];
   // Obsidian writes into its 笔记文件夹, not 下载: the row is greyed out and says so while it is the kind.
-  const saveRow=()=>({key:'saveAs',label:t('set.saveAs'),tip:'saveAs',dim:v=>v.exportKind==='obsidian',value:(v,ctx,own)=>v.exportKind==='obsidian'?t('set.saveAs.obsidian'):own?t('set.saveAs.on'):t('set.saveAs.off'),control:'switch'});
+  const saveRow=()=>({key:'saveAs',label:t('set.saveAs'),tip:'saveAs',dim:v=>v.exportKind==='obsidian'||v.exportKind==='mixed',value:(v,ctx,own)=>v.exportKind==='obsidian'||v.exportKind==='mixed'?t('set.saveAs.obsidian'):own?t('set.saveAs.on'):t('set.saveAs.off'),control:'switch'});
 
   // A segmented choice behaves like a form control: .value, and a change event when picked.
   function segControl(doc,row){
@@ -197,7 +198,7 @@
     const frameTick=setInterval(()=>{if(frameLive||S.frame.uses(c.frameTimes).resetAt)refresh();},15000);
     return {el:wrap,refresh,setOpen,destroy:()=>{off();clearInterval(frameTick);try{frameEvents?.removeListener?.(onFrame);}catch{}doc.removeEventListener('visibilitychange',shown);wrap.remove();}};
   }
-  function exampleName(v){const ext={md:'md',zip:'zip',html:v.htmlForm==='single'?'html':'html.zip',pdf:'pdf',obsidian:'md'}[v.exportKind];return `${S.fileBase(v,{title:t('set.exampleTitle')})}.${ext}`;}
+  function exampleName(v){const ext={md:'md',zip:'zip',html:v.htmlForm==='single'?'html':'html.zip',pdf:'pdf',obsidian:'md',mixed:'md'}[v.exportKind];return `${S.fileBase(v,{title:t('set.exampleTitle')})}.${ext}`;}
 
   // ⓘ: a box floating over the page on hover or keyboard focus; nothing below it moves.
   function attachTips(scope,parent){

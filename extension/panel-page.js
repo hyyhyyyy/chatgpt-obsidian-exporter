@@ -66,7 +66,7 @@
     const big=!!summary?.ok&&k==='html'&&store.values.htmlForm==='single'&&summary.files>S.bigHtmlFiles;
     // The chat's title, then what it holds and, at the end of that line, the export kind (the same
     // default as 导出 ▾ beside the input box and 默认导出 in the settings).
-    hero.innerHTML=`<div class="xt" id="chatTitle"></div><div class="xm row"><span class="${summary&&!summary.ok?'bad':''}" id="chatMeta">${big?`<button class="warnlink" id="useFolder" type="button"></button>`:''}</span><select class="ksel" id="kindSel" aria-label="${esc(t('panel.kindLabel'))}" title="${esc(t('panel.kindTip'))}">${UI.kindOptions.map(([v])=>`<option value="${v}">${esc(S.kinds[v].name)}</option>`).join('')}</select></div><div class="xbtns">${k==='obsidian'
+    hero.innerHTML=`<div class="xt" id="chatTitle"></div><div class="xm row"><span class="${summary&&!summary.ok?'bad':''}" id="chatMeta">${big?`<button class="warnlink" id="useFolder" type="button"></button>`:''}</span><select class="ksel" id="kindSel" aria-label="${esc(t('panel.kindLabel'))}" title="${esc(t('panel.kindTip'))}">${UI.kindOptions.map(([v])=>`<option value="${v}">${esc(S.kinds[v].name)}</option>`).join('')}</select></div><div class="xbtns">${k==='obsidian'||k==='mixed'
       // Obsidian: the pill ◆ 保存 | 打开, as in the sidebar and beside the input box (保存到 Obsidian in
       // the tooltip; 打开: the note last saved from this chat). The full words do not fit beside 选择消息….
       ?`<span class="opill two"><button class="xb pri" id="export" type="button" title="${esc(S.kinds[k].verb)}">${icon('gem')}${esc(t('side.save'))}</button><button class="oopen" id="obsOpen" type="button" ${summary?.obsidianNote?'':'disabled'} title="${esc(summary?.obsidianNote?t('side.obsOpenTip'):t('panel.obsOpenFirst'))}">${icon('ext')}${esc(t('side.obsOpen'))}</button></span>`
@@ -78,7 +78,7 @@
     $('kindSel').value=k;$('kindSel').onchange=()=>store.set({exportKind:$('kindSel').value});
     $('export').disabled=!summary;
     $('export').onclick=async()=>{const kind=store.values.exportKind;$('export').disabled=true;
-      say(kind==='pdf'?t('panel.pdfRunning'):kind==='obsidian'?t('panel.obsidianRunning'):t('panel.exportRunning'));
+      say(kind==='pdf'?t('panel.pdfRunning'):kind==='obsidian'?t('panel.obsidianRunning'):kind==='mixed'?t('status.mixedWriting'):t('panel.exportRunning'));
       try{const r=await call({type:'panel:export',kind});if(kind!=='pdf'||r?.error)say(r?.status||'',!!r?.error);}catch(e){say(e.message,true);}finally{if($('export'))$('export').disabled=false;}};
     $('pick').onclick=async()=>{try{await call({type:'panel:open'});window.close();}catch(e){say(e.message,true);}};
   }

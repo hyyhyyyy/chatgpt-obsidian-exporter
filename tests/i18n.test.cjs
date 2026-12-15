@@ -77,12 +77,12 @@ test('the manifest words exist in all ten languages, within the store limits', (
 // Every key the code asks for is in English, and every English text is asked for somewhere.
 test('the code and the language files name the same texts', () => {
   const files = fs.readdirSync('extension').filter(f => f.endsWith('.js') && !/\.min\.js$|marked\.umd|jszip|^i18n\.js$/.test(f));
-  const used = new Set(), word = /['"`]((?:kind|fileName|md|tip|set|panel|count|side|dock|status|err|warn|card|fault|list|html|pdf|dil|bg|obs|help)\.[\w.\-]*\w)['"`]/g;
+  const used = new Set(), word = /['"`]((?:kind|fileName|md|tip|set|panel|count|side|dock|status|err|warn|card|fault|list|html|pdf|dil|bg|obs|help|mixed)\.[\w.\-]*\w)['"`]/g;
   for (const f of files) for (const m of fs.readFileSync(path.join('extension', f), 'utf8').matchAll(word)) used.add(m[1]);
   // The extension pages name theirs in data-i18n / data-i18n-html (i18n.js fill()).
   for (const f of fs.readdirSync('extension').filter(f => f.endsWith('.html'))) for (const m of fs.readFileSync(path.join('extension', f), 'utf8').matchAll(/data-i18n(?:-html)?="([\w.\-]+)"/g)) used.add(m[1]);
   // Keys built from a name: kind.<k>.<part>, tip.<name>, dock.preset.<p>, …
-  for (const k of ['md', 'zip', 'html', 'pdf', 'obsidian']) for (const p of ['name', 'verb', 'short', 'option', 'menu', 'side']) used.add(`kind.${k}.${p}`);
+  for (const k of ['md', 'zip', 'html', 'pdf', 'obsidian', 'mixed']) for (const p of ['name', 'verb', 'short', 'option', 'menu', 'side']) used.add(`kind.${k}.${p}`);
   for (const k of ['title', 'title-date', 'date-title', 'prefix']) used.add(`fileName.${k}`);
   for (const k of ['saveAs', 'profile', 'prose', 'cards', 'htmlForm', 'map', 'share', 'fver', 'yaml', 'pending', 'ui', 'htmlManifest', 'shortcut', 'obs', 'ver', 'language', 'animAsk', 'animShot', 'animMiss', 'animWait', 'frameLimit']) used.add(`tip.${k}`);
   for (const k of ['all', 'mine', 'answers', 'none']) used.add(`dock.preset.${k}`);
