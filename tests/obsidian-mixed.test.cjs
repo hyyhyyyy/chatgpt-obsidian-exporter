@@ -80,6 +80,40 @@ test('the card file runs on its own: the slider changes the number', async () =>
   dom.window.close();
 });
 
+// A card whose only controls are the kinds ChatGPT draws as buttons: a segmented control (pick one
+// of a few) and a plain button that changes a state. Neither carries a data-on number in the static
+// tree, so they must be recognized by their markup.
+const PICK = 'DIL.render(__dil.jsx(()=>{const [v,setV]=DIL.useState("a",{key:"v"});return __dil.jsx("box",{"gap":2},__dil.jsx("text",null,"Pick a plan"),__dil.jsx("segmented-control",{value:v,options:["a","b"],onChange:setV}),__dil.jsx("text",null,"Chosen: "+v))}))';
+const BUTTON = 'DIL.render(__dil.jsx(()=>{const [n,setN]=DIL.useState(0,{key:"n"});return __dil.jsx("box",{"gap":2},__dil.jsx("text",null,"Count "+n),__dil.jsx("button",{onClick:()=>setN(n+1)},"Add one"))}))';
+const treeOf = code => render.evaluate({code, constants: {}}, exec);
+
+test('buttons are controls too: a segmented control or a button makes the card interactive', async () => {
+  assert.equal(mixed.isInteractive(treeOf(PICK)), true, 'segmented control');
+  assert.equal(mixed.isInteractive(treeOf(BUTTON)), true, 'button');
+  const out = await runExport(conversation(PICK), {mode: 'mixed'});
+  assert.deepEqual(out.errors, []);
+  assert.match(out.md, /^!\[\[assets\/card-b-1\.html\]\]$/m, out.md);
+  assert.ok(out.files.has('assets/card-b-1.html'));
+  assert.ok(![...out.files.keys()].some(name => /^assets\/card-b-1\.(png|svg)$/.test(name)), 'not a still figure');
+});
+
+test('the card file runs on its own: picking another option updates the card', async () => {
+  const out = await runExport(conversation(PICK), {mode: 'mixed'});
+  const dom = new JSDOM(out.files.get('assets/card-b-1.html'), {runScripts: 'dangerously', pretendToBeVisual: true});
+  const w = dom.window;
+  await new Promise(r => setTimeout(r, 50));
+  const root = w.document.getElementById('root');
+  assert.ok(w.document.body.classList.contains('cx-ready'), 'the card reported that it runs');
+  const text = () => w.document.getElementById('root').textContent.replace(/\s+/g, ' ');
+  assert.match(text(), /Chosen: a/, text());
+  const buttons = [...root.querySelectorAll('button.seg-opt')];
+  assert.equal(buttons.length, 2, 'the options are buttons');
+  buttons[1].click();
+  await new Promise(r => setTimeout(r, 30));
+  assert.match(text(), /Chosen: b/, text());
+  dom.window.close();
+});
+
 test('a card without controls is a figure in the note, and a failing one says why', async () => {
   const still = await runExport(conversation(DRAWING), {mode: 'mixed'});
   assert.doesNotMatch(still.md, /!\[\[assets\/card-/, still.md);

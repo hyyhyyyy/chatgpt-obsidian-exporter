@@ -30,7 +30,9 @@
   }
   // The card's own controls decide whether it needs its program: one with none (a chart, a
   // diagram, a picture list) stays a figure in the note, and the note keeps being editable text.
-  const LIVE_MARK = /\sdata-on=|\sdata-form=|\sdata-submit\b|role="button"|role="checkbox"|role="radio"|<input\b|<select\b|<textarea\b/;
+  // Every control the live markup draws is listed: a static tree has no handler numbers yet
+  // (data-on), so a segmented control or a button must be recognized by its <button> element.
+  const LIVE_MARK = /\sdata-on=|\sdata-form=|\sdata-submit\b|<button\b|<input\b|<select\b|<textarea\b|role="(?:button|checkbox|radio|tab)"/;
   function isInteractive(tree, opts = {}) {
     const R = root.ChatExportDilRender;
     if (!tree || !R?.toHtml) return false;
